@@ -33,6 +33,10 @@ extern const u8 firmware_embedded_end[];
 #define USB_RX_QUEUE_LIMIT 64u
 #define USB_RX_URBS 4u
 
+static bool trace_capture;
+module_param(trace_capture, bool, 0644);
+MODULE_PARM_DESC(trace_capture, "Record cached capture state after RX drain");
+
 struct usb_rx_packet {
 	struct list_head node;
 	size_t length;
@@ -558,6 +562,26 @@ static int usb_tune(void *opaque, unsigned int source,
 	return rc;
 }
 
+static void usb_capture_observe(struct usb_host *x, unsigned source)
+{
+    uint8_t response[64] = {0}, data[40] = {0};
+    struct mb86H_source_state state;
+    int rc;
+    if (!trace_capture || x->control_failed) return;
+    rc = mb86H_device_query_state(&x->session, &usb_session_ops, x, source, &state);
+    dev_info(&x->intf->dev, "capture cached state source=%u result=%d response=%*phN\n",
+        source, rc, 64, x->last_response);
+    if (x->device->firmware_target != MB86H_FIRMWARE_DT295 || x->control_failed) return;
+    /* Existing DT295 cached STATUS pages: acquisition=1, raw ring=2.
+     * No firmware-private header or live register transaction is involved. */
+    for (unsigned page = 1; page <= 2 && !x->control_failed; ++page) {
+        rc = mb86H_session_command(&x->session, &usb_session_ops, x,
+            MB86H_RESIDENT_COMMAND_STATUS, page, data, response);
+        dev_info(&x->intf->dev, "capture cached DT295 page=%u result=%d response=%*phN\n",
+            page, rc, 64, response);
+    }
+}
+
 static int usb_stream(void *opaque, unsigned int source, bool enable)
 {
 	struct usb_host *x = opaque;
@@ -582,6 +606,7 @@ static int usb_stream(void *opaque, unsigned int source, bool enable)
         cancel_delayed_work(&x->service_work);
         /* Application RX ends before the single STOP exchange. */
         usb_stop_rx(x);
+        usb_capture_observe(x, source);
     }
     if(enable && x->session.stop_pending) {
         rc=mb86H_session_wait_stopped(&x->session,&usb_session_ops,x);
@@ -710,7 +735,15 @@ static void usb_service_work(struct work_struct *work)
            state.phase==MB86H_RESIDENT_PHASE_COMPLETE)x->tune_pending=false;
         if(rc) {
             x->tune_pending=false;
-            dev_err(&x->intf->dev,"tune service failed result=%d\n",rc);
+            dev_err(&x->intf->dev,"tune service failed result=%d response=%*phN\n",
+                rc, 64, x->last_response);
+            if (rc == MB86H_FE_TIMEOUT && !x->control_failed) {
+                uint8_t data[40] = {MB86H_RESIDENT_SOURCE_LOCK_OBSERVE}, response[64] = {0};
+                int observed = mb86H_session_command(&x->session, &usb_session_ops, x,
+                    MB86H_RESIDENT_COMMAND_SOURCE_STATUS, x->session.source, data, response);
+                dev_err(&x->intf->dev, "cached asynchronous lock status source=%u result=%d response=%*phN\n",
+                    x->session.source, observed, 64, response);
+            }
             mb86H_dvb_stream_error(x->dvb,rc);
         }
     }
@@ -1062,7 +1095,6 @@ static const struct usb_device_id usb_id_table[] = {
 	{ USB_DEVICE(USB_VENDOR_ID, USB_PRODUCT_ID) },
     { USB_DEVICE(USB_TORNE_VENDOR_ID, USB_TORNE_PRODUCT_ID) },
 	{ USB_DEVICE(MB86H_PIX_DT295_VENDOR_ID, MB86H_PIX_DT295_PRODUCT_ID) },
-	{ USB_DEVICE(MB86H_PIX_DT295_VENDOR_ID, MB86H_PIX_DT295_REV02_PRODUCT_ID) },
 	{ }
 };
 MODULE_DEVICE_TABLE(usb, usb_id_table);

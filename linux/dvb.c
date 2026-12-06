@@ -34,6 +34,8 @@ struct mb86H_dvb {
     void *opaque;
     struct mb86H_dvb_caps caps[MB86H_CHANNEL_COUNT];
     struct mb86H_stream_input input;
+    u8 packet_batch[32 * MB86H_TS_PACKET_SIZE];
+    unsigned int packet_batch_count;
     unsigned int stream_formats[MB86H_CHANNEL_COUNT];
     struct mb86H_dvb_channel channel;
     bool disconnected;
@@ -266,7 +268,13 @@ static int stop_feed(struct dvb_demux_feed *feed)
 static int packet(void *opaque,const u8 *p)
 {
     struct mb86H_dvb_channel *c=opaque;
-    dvb_dmx_swfilter_packets(&c->demux,p,1);return 0;
+    struct mb86H_dvb *d=c->owner;
+    memcpy(d->packet_batch+d->packet_batch_count*MB86H_TS_PACKET_SIZE,p,MB86H_TS_PACKET_SIZE);
+    if(++d->packet_batch_count==32) {
+        dvb_dmx_swfilter_packets(&c->demux,d->packet_batch,d->packet_batch_count);
+        d->packet_batch_count=0;
+    }
+    return 0;
 }
 int mb86H_dvb_receive(struct mb86H_dvb *d,unsigned source,const u8 *data,size_t size)
 {
@@ -281,6 +289,10 @@ int mb86H_dvb_receive(struct mb86H_dvb *d,unsigned source,const u8 *data,size_t 
         if(!d->channel.tuned || !d->channel.source_selected)rc=0;
         else rc=mb86H_stream_input_push(&d->input,source,data,size,
                                         packet,&d->channel);
+        if(d->packet_batch_count) {
+            dvb_dmx_swfilter_packets(&d->channel.demux,d->packet_batch,d->packet_batch_count);
+            d->packet_batch_count=0;
+        }
         if(d->input.framer.desyncs!=desyncs)
             dev_warn_ratelimited(d->channel.adapter.device,
                 "DVB adapter%d frontend0: TS sync lost; resynchronizing (desyncs=%zu)\n",

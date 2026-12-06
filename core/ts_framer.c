@@ -76,6 +76,35 @@ int mb86H_ts_framer_push(struct mb86H_ts_framer *framer, const uint8_t *input,
     while (index < input_size) {
         int callback_result;
 
+        if (framer->synchronized && !framer->used &&
+            input_size - index >= framer->record_size && record_sync(input + index)) {
+            const uint8_t *record = input + index;
+            index += framer->record_size;
+            *consumed = index;
+            callback_result = sink(opaque, record);
+            if (callback_result) {
+                memcpy(framer->storage, record, framer->record_size);
+                framer->used = framer->record_size;
+                return callback_result;
+            }
+            framer->emitted_packets++;
+            continue;
+        }
+        if (framer->synchronized && framer->used >= framer->record_size) {
+            if (!record_sync(framer->storage)) {
+                framer->synchronized = 0;
+                framer->desyncs++;
+                drop(framer, 1);
+                result = MB86H_TS_FRAMER_DESYNC;
+            } else {
+                callback_result = sink(opaque, framer->storage);
+                if (callback_result)
+                    return callback_result;
+                consume_record(framer);
+                framer->emitted_packets++;
+            }
+            continue;
+        }
         if (framer->used == MB86H_TS_FRAMER_STORAGE_SIZE) {
             if (!framer->synchronized) {
                 (void)find_alignment(framer);

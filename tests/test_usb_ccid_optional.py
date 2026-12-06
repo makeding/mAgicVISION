@@ -43,6 +43,12 @@ static int mb86H_ccid_register(const int *ops, void *owner, const char *name, co
     ++card_calls;
     return card_result;
 }
+/* The production wrapper obtains the optional symbol before registering. This
+ * fixture models the available-symbol path so the reader admission failures
+ * below remain registration failures, as before the API rename. */
+static int mb86H_ccid_try_register(const int *ops, void *owner, const char *name, const char *serial) {
+    return mb86H_ccid_register(ops, owner, name, serial);
+}
 static int usb_register(int *driver) { assert(driver == &usb_host_driver); ++driver_calls; return driver_result; }
 '''
 checks = r'''
