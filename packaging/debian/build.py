@@ -26,7 +26,7 @@ def sha(data):
 
 
 def sources(revision):
-    """Only Kbuild's USB translation units and public/local headers are shipped."""
+    """Ship the USB, PCIe and CCID Kbuild inputs and their headers."""
     def read(name):
         return subprocess.check_output(['git', 'show', revision + ':' + name], cwd=ROOT)
     tracked = set(subprocess.check_output(
@@ -34,6 +34,7 @@ def sources(revision):
     kbuild = read('Kbuild').decode()
     composition = kbuild.split('magicvision_ccid-y :=', 1)[1].split('\n\n', 1)[0]
     composition += ' ' + kbuild.split('magicvision_usb-y :=', 1)[1].split('\n\n', 1)[0]
+    composition += ' ' + kbuild.split('mb86H_pcie-y :=', 1)[1].split('\n\n', 1)[0]
     paths = {'Kbuild', 'linux/ccid_metadata.py', 'linux/60-mb86H.rules'}
     for obj in composition.replace('\\\n', ' ').split():
         base = obj[:-2]
@@ -41,7 +42,7 @@ def sources(revision):
         if len(found) != 1:
             raise ValueError('cannot resolve Kbuild object ' + obj)
         paths.add(found[0])
-    for directory in ('include', 'linux', 'core', 'usb', 'device'):
+    for directory in ('include', 'linux', 'core', 'usb', 'device', 'pcie'):
         paths.update(p for p in tracked if p.startswith(directory + '/') and p.endswith('.h'))
     return {name: read(name) for name in sorted(paths)}
 
@@ -163,7 +164,7 @@ def build(args):
         put(dkms, 'usr/lib/magicvision/ccid-metadata', payload['linux/ccid_metadata.py'], 0o755)
         put(dkms, 'usr/lib/udev/rules.d/60-magicvision.rules', payload['linux/60-mb86H.rules'])
         put(dkms, 'etc/modprobe.d/magicvision.conf', 'options dummy_hcd num=2\n')
-        put(dkms, 'usr/lib/modules-load.d/magicvision.conf', 'magicvision_ccid\nmagicvision_usb\n')
+        put(dkms, 'usr/lib/modules-load.d/magicvision.conf', 'magicvision_ccid\nmagicvision_usb\nmb86H_pcie\n')
         put(dkms, 'DEBIAN/conffiles', '/etc/modprobe.d/magicvision.conf\n')
         put(dkms, 'DEBIAN/triggers', 'interest-noawait /usr/lib/pcsc/drivers\n')
         for name in ('postinst', 'prerm', 'postrm'):
@@ -173,14 +174,16 @@ def build(args):
         run(['bash', '-eu', '-c',
              'kernel_source_dir=/lib/modules/example/build; dkms_tree=/var/lib/dkms; '
              'source "$1"; test "$PACKAGE_NAME" = magicvision; '
-             'test "$BUILT_MODULE_NAME" = magicvision_usb; test "${BUILT_MODULE_NAME[1]}" = magicvision_ccid; '
+             'test "$BUILT_MODULE_NAME" = magicvision_usb; test "${BUILT_MODULE_NAME[1]}" = magicvision_ccid; test "${BUILT_MODULE_NAME[2]}" = mb86H_pcie; '
              'test "${MAKE[0]}" = "make -C /lib/modules/example/build '
              'M=/var/lib/dkms/magicvision/$PACKAGE_VERSION/build '
-             'USB_BUNDLE=/usr/lib/firmware/magicvision/firmware.bin modules"',
+             'USB_BUNDLE=/usr/lib/firmware/magicvision/firmware.bin PCIE_BUNDLE=/usr/lib/firmware/magicvision/firmware-pcie.bin modules"',
              'dkms-conf-check', str(dkms / source / 'dkms.conf')])
         for module in ('magicvision_usb', 'magicvision_ccid'):
             if ('obj-m += ' + module + '.o').encode() not in payload['Kbuild']:
                 raise ValueError('source revision does not build ' + module)
+        if b'obj-m += mb86H_pcie.o' not in payload['Kbuild']:
+            raise ValueError('source revision does not build mb86H_pcie')
         firmware_version = args.firmware_version or version
         if not re.fullmatch(r'[0-9][a-zA-Z0-9.+~]*', firmware_version):
             raise ValueError('invalid firmware package version')
