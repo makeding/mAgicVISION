@@ -67,6 +67,11 @@ target_link_libraries(test_dvb_request PRIVATE mb86H_core mb86H_device)
 target_compile_options(test_dvb_request PRIVATE -Wall -Wextra -Werror)
 add_test(NAME dvb_request COMMAND test_dvb_request)
 
+add_executable(test_pcie_xsw_control tests/test_pcie_xsw_control.c pcie/src/xsw_control.c)
+target_link_libraries(test_pcie_xsw_control PRIVATE mb86H_core)
+target_compile_options(test_pcie_xsw_control PRIVATE -Wall -Wextra -Werror)
+add_test(NAME pcie_xsw_control COMMAND test_pcie_xsw_control)
+
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(LIBUSB QUIET IMPORTED_TARGET libusb-1.0)
