@@ -9,15 +9,14 @@ mAgicVISION is a standard dvb driver for mb86-series TV tuners.
 
 ## Supported devices
 
-| Device | USB ID | Standards | Chip |
-| --- | --- | --- | --- |
-| Company I GV-MVP/XZ–XZ3 | `04bb:0530` | ISDB-T/ISDB-S | MB86H58A |
-| Company S torne CECH-ZD1 J | `054c:04b2` | ISDB-T | MB86H47A |
-| Company P PIX-DT295 Rev.01 | `06b8:103b` | ISDB-T/ISDB-S | MB86M01 |
-| Company P PIX-DT295 Rev.02 | `06b8:105c` | ISDB-T/ISDB-S | MB86M01 |
-
-
-* Each device provides one tuner.
+| Device | Bus | ID | Standards | Chip | Tuners |
+| --- | --- | --- | --- | --- | --- |
+| Company I GV-MVP/XZ–XZ3 | USB | `04bb:0530` | ISDB-T/ISDB-S | MB86H58A | 1 |
+| Company S torne CECH-ZD1 J | USB | `054c:04b2` | ISDB-T | MB86H47A | 1 |
+| Company P PIX-DT295 Rev.01 | USB | `06b8:103b` | ISDB-T/ISDB-S | MB86M01 | 1 |
+| Company P PIX-DT295 Rev.02 | USB | `06b8:105c` | ISDB-T/ISDB-S | MB86M01 | 1 |
+| Company I GV-MVP/XS | PCIe | `10cf:2036` / `10fc:d069` | ISDB-T/ISDB-S | MB86H58A | 1 |
+| Company I GV-MVP/XSW | PCIe | `10cf:2036` / `10fc:d05f` | ISDB-T/ISDB-S | MB86H58A | 2 |
 
 ### About support requests
 We would like to support more models, but verifying new devices inevitably requires physical hardware, and at present we cannot accommodate requests remotely.  
@@ -33,9 +32,9 @@ If you would like us to support a device, we would appreciate it if you could se
 ## Firmware / host compatibility
 
 The firmware (FW) is closed source, while the host/driver is open source.  
-The current host requires firmware identity `mAgicVISION_2` and ABI 2. Package versions are separate from this wire contract.
+The current host requires firmware identity `mAgicVISION_4` and ABI 4. Package versions are separate from this wire contract.
 
-Card, device-query, and stream-window fields changed in v2. A v1 host and v2 firmware must not be mixed; check the firmware identity and ABI before installation or recovery.
+Update the host and firmware together for ABI 4. USB uses `firmware.bin`; PCIe uses `firmware-pcie.bin`.
 
 Still, to get the latest fixes and features, **updating the host and FW together is strongly recommended**.
 

@@ -9,15 +9,14 @@ mAgicVISION は、mb86 系テレビチューナー向けのドライバーです
 
 ## 対象機器
 
-| 機器 | USB ID | 対象方式 | チップ |
-| --- | --- | --- | --- |
-| I社 GV-MVP/XZ〜XZ3 | `04bb:0530` | ISDB-T/ISDB-S | MB86H58A |
-| S社 torne CECH-ZD1 J | `054c:04b2` | ISDB-T | MB86H47A |
-| P社 PIX-DT295 (Rev.01) | `06b8:103b` | ISDB-T/ISDB-S | MB86M01 |
-| P社 PIX-DT295 (Rev.02) | `06b8:105c` | ISDB-T/ISDB-S | MB86M01 |
-
-
-* それぞれ１チューナーになります
+| 機器 | 接続 | ID | 対象方式 | チップ | チューナー数 |
+| --- | --- | --- | --- | --- | --- |
+| I社 GV-MVP/XZ〜XZ3 | USB | `04bb:0530` | ISDB-T/ISDB-S | MB86H58A | 1 |
+| S社 torne CECH-ZD1 J | USB | `054c:04b2` | ISDB-T | MB86H47A | 1 |
+| P社 PIX-DT295 (Rev.01) | USB | `06b8:103b` | ISDB-T/ISDB-S | MB86M01 | 1 |
+| P社 PIX-DT295 (Rev.02) | USB | `06b8:105c` | ISDB-T/ISDB-S | MB86M01 | 1 |
+| I社 GV-MVP/XS | PCIe | `10cf:2036` / `10fc:d069` | ISDB-T/ISDB-S | MB86H58A | 1 |
+| I社 GV-MVP/XSW | PCIe | `10cf:2036` / `10fc:d05f` | ISDB-T/ISDB-S | MB86H58A | 2 |
 
 ### 対応リクエストについて
 対応機種をさらに増やしていきたいと考えておりますが、新規機器の検証にはどうしても実機が必要となり、現時点ではリモートでの対応がかないません。  
@@ -33,9 +32,9 @@ mAgicVISION は、mb86 系テレビチューナー向けのドライバーです
 ## ファームウェアとホストの互換性
 
 ファームウェア（FW）はクローズドソース、ホスト／ドライバーはオープンソースで提供しています。  
-現行ホストは FW 身分 `mAgicVISION_2` と ABI 2 を要求します。パッケージのバージョンは、この通信契約とは別です。
+現行ホストは FW 身分 `mAgicVISION_4` と ABI 4 を要求します。パッケージのバージョンは、この通信契約とは別です。
 
-v2 ではカード、DEVICE_QUERY、STREAM_WINDOW のフィールド配置を変更しました。v1 ホストと v2 FW は混在できません。導入・復旧前に FW 身分と ABI を確認してください。
+ABI 4 のホストと FW は同時に更新してください。USB は `firmware.bin`、PCIe は `firmware-pcie.bin` を使用します。
 
 ただし、最新の機能や修正を利用するため、**ホストと FW はできるだけ同時に更新することを強く推奨します**。
 
