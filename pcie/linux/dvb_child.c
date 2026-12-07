@@ -48,7 +48,7 @@ struct mb86H_pcie_child_dvb {
     unsigned source;
     bool tuned,streaming,stopping,halting,command_failed,cold_required,suspended,handoff_owned;
     bool retained_reference;
-    bool autonomous;
+    bool autonomous,receive_timeout_drained;
     bool parent_port_started,child_port_started,child_capture_started;
     int error,halt_error;
 };
@@ -447,6 +447,7 @@ static int drain_child_locked(struct mb86H_pcie_child_dvb *d)
         parent=stop_parent_rf(d);
     if(!rc)rc=fw?fw:parent;
     if(rc) {
+        d->receive_timeout_drained=false;
         if(!d->error)d->error=rc;
         child_retain(d);
         if(d->dvb)mb86H_dvb_stream_error(d->dvb,rc);
@@ -460,7 +461,7 @@ static void child_work(struct work_struct *work)
     struct mb86H_pcie_child_dvb *d=container_of(to_delayed_work(work),
                                                  struct mb86H_pcie_child_dvb,work);
     struct mb86H_xsw_child_status status;
-    int rc=0;
+    int rc=0,stopped;
     if(READ_ONCE(d->stopping) || READ_ONCE(d->halting) || READ_ONCE(d->suspended))return;
     mutex_lock(d->child->control_lock);
     if(d->stopping || d->halting || d->suspended)goto out;
@@ -491,7 +492,11 @@ static void child_work(struct work_struct *work)
         WRITE_ONCE(d->stopping,true);
         child_failure_snapshot(d);
         if(d->dvb)mb86H_dvb_stream_error(d->dvb,d->error);
-        (void)drain_child_locked(d);
+        stopped=drain_child_locked(d);
+        d->receive_timeout_drained=rc==-ETIMEDOUT &&
+            atomic_read(&d->receive_error)==rc &&
+            !stopped && !d->command_failed &&
+            !d->parent->command_failed && !d->child->command_failed;
     } else if(!d->stopping && d->streaming)
         mod_delayed_work(system_wq,&d->work,1);
 out:
@@ -510,6 +515,13 @@ static int child_tune(void *opaque,unsigned source,const struct mb86H_dvb_reques
     WRITE_ONCE(d->stopping,true);
     cancel_delayed_work_sync(&d->work);
     mutex_lock(d->child->control_lock);
+    if(d->receive_timeout_drained && !d->command_failed &&
+       !d->parent->command_failed && !d->child->command_failed &&
+       d->error==-ETIMEDOUT) {
+        d->receive_timeout_drained=false;
+        d->error=0;
+        atomic_set(&d->receive_error,0);
+    }
     rc=d->halting?-ESHUTDOWN:d->suspended?-EHOSTDOWN:d->error;
     if(rc)goto out;
     stage="parent_available";

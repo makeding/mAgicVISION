@@ -37,7 +37,7 @@ struct mb86H_pcie_dvb {
     u8 start_request[64],start_response[64];
     bool start_observing,start_response_valid;
     bool streaming,stopping,halting,suspended,tune_wait_yield;
-    bool autonomous;
+    bool autonomous,receive_timeout_drained;
     bool command_failed,shutdown_attempted,retained_reference,ccid_registered,handoff_owned;
     int error,halt_error;
 };
@@ -200,6 +200,7 @@ static int drain_locked(struct mb86H_pcie_dvb *d,bool stop_firmware)
     }
     if(!rc)rc=fw;
     if(rc) {
+        d->receive_timeout_drained=false;
         if(!d->error)observe_stop_failure(d);
         if(!d->error)d->error=rc;
         retain(d);
@@ -258,6 +259,9 @@ static void service(struct work_struct *work)
         WRITE_ONCE(d->stopping,true);
         mb86H_dvb_stream_error(d->dvb,d->error);
         stopped=stop_locked(d);
+        d->receive_timeout_drained=rc==-ETIMEDOUT &&
+            atomic_read(&d->receive_error)==rc && !stopped &&
+            !d->command_failed && !d->chip->command_failed;
         dev_err(d->chip->device,"PCIe DVB terminal error=%d stop=%d; no command replay\n",d->error,stopped);
     } else if(!d->stopping && !d->halting && !d->suspended)
         mod_delayed_work(system_wq,&d->work,d->streaming?1:msecs_to_jiffies(100));
@@ -272,6 +276,12 @@ static int tune(void *opaque,unsigned source,const struct mb86H_dvb_request *req
     WRITE_ONCE(d->stopping,true);
     cancel_delayed_work_sync(&d->work);
     mutex_lock(d->chip->control_lock);
+    if(d->receive_timeout_drained && !d->command_failed &&
+       !d->chip->command_failed && d->error==-ETIMEDOUT) {
+        d->receive_timeout_drained=false;
+        d->error=0;
+        atomic_set(&d->receive_error,0);
+    }
     rc=d->halting?-ESHUTDOWN:d->suspended?-EHOSTDOWN:d->error;
     if(!rc && d->receiver)rc=-EBUSY;
     if(!rc) {
