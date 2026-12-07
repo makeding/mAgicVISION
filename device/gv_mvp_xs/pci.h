@@ -5,6 +5,6 @@
 #define GV_MVP_XS_DEVICE 0x2036
 #define GV_MVP_XS_SUBVENDOR 0x10fc
 #define GV_MVP_XS_SUBDEVICE 0xd069
-#define GV_MVP_XS_NAME "I-O DATA GV-MVP/XS ISDB-T/S Tuner"
+#define GV_MVP_XS_NAME "I-O DATA GV-MC7/XS ISDB-T/S Tuner"
 #define GV_MVP_XS_CHIPS 1
 #endif
