@@ -927,21 +927,21 @@ static void usb_stop_rx(struct usb_host *x)
 			(unsigned long long)s->dropped_packets, x->rx_error);
 		dev_info(&x->intf->dev,
 			"RX timing duration_us=%llu first_us=%llu completion_gap_us=%llu queue_wait_us=%llu delivery_us=%llu service_calls=%llu service_gap_us=%llu service_duration_us=%llu\n",
-			(unsigned long long)((ktime_get_ns() - s->started_ns) / 1000),
-			(unsigned long long)(s->first_ns ? (s->first_ns - s->started_ns) / 1000 : 0),
-			(unsigned long long)(s->completion_gap_ns / 1000),
-			(unsigned long long)(s->queue_wait_ns / 1000),
-			(unsigned long long)(s->delivery_ns / 1000), (unsigned long long)s->service_calls,
-			(unsigned long long)(s->service_gap_ns / 1000),
-			(unsigned long long)(s->service_duration_ns / 1000));
+			(unsigned long long)div_u64(ktime_get_ns() - s->started_ns, 1000),
+			(unsigned long long)(s->first_ns ? div_u64(s->first_ns - s->started_ns, 1000) : 0),
+			(unsigned long long)div_u64(s->completion_gap_ns, 1000),
+			(unsigned long long)div_u64(s->queue_wait_ns, 1000),
+			(unsigned long long)div_u64(s->delivery_ns, 1000), (unsigned long long)s->service_calls,
+			(unsigned long long)div_u64(s->service_gap_ns, 1000),
+			(unsigned long long)div_u64(s->service_duration_ns, 1000));
 		dev_info(&x->intf->dev,
 			"RX steady service_calls=%llu service_gap_us=%llu service_duration_us=%llu gaps_10ms=%llu gaps_40ms=%llu service_total_us=%llu\n",
 			(unsigned long long)s->steady_service_calls,
-			(unsigned long long)(s->steady_service_gap_ns / 1000),
-			(unsigned long long)(s->steady_service_duration_ns / 1000),
+			(unsigned long long)div_u64(s->steady_service_gap_ns, 1000),
+			(unsigned long long)div_u64(s->steady_service_duration_ns, 1000),
 			(unsigned long long)s->steady_service_gaps_10ms,
 			(unsigned long long)s->steady_service_gaps_40ms,
-			(unsigned long long)(s->steady_service_total_ns / 1000));
+			(unsigned long long)div_u64(s->steady_service_total_ns, 1000));
 		x->rx_stats.active = false;
 	}
 }

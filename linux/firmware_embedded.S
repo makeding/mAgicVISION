@@ -8,4 +8,4 @@ firmware_embedded_data:
 	.global firmware_embedded_end
 firmware_embedded_end:
 	.previous
-	.section .note.GNU-stack,"",@progbits
+	.section .note.GNU-stack,"",%progbits
