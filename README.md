@@ -16,6 +16,7 @@ mAgicVISION は、mb86 系テレビチューナー向けのドライバーです
 | P社 PIX-DT295 (Rev.01) | USB | `06b8:103b` | ISDB-T/ISDB-S | MB86M01 | 1 |
 | P社 PIX-DT295 (Rev.02) | USB | `06b8:105c` | ISDB-T/ISDB-S | MB86M01 | 1 |
 | I社 GV-MC7/XS | PCIe | `10cf:2036` / `10fc:d069` | ISDB-T/ISDB-S | MB86H58A | 1 |
+| I社 GV-MVP/XS（理論上対応・実機未検証） | PCIe | `10cf:2036` / `10fc:d068` | ISDB-T/ISDB-S | MB86H58A | 1 |
 | I社 GV-MVP/XSW | PCIe | `10cf:2036` / `10fc:d05f` | ISDB-T/ISDB-S | MB86H58A | 2 |
 
 ### 対応リクエストについて

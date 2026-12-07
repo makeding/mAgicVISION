@@ -454,6 +454,9 @@ static const struct pci_device_id pcie_ids[] = {
     { PCI_DEVICE_SUB(GV_MVP_XS_VENDOR, GV_MVP_XS_DEVICE,
                      GV_MVP_XS_SUBVENDOR, GV_MVP_XS_SUBDEVICE),
       .driver_data=(kernel_ulong_t)&gv_mvp_xs_pcie },
+    { PCI_DEVICE_SUB(GV_MVP_XS_VENDOR, GV_MVP_XS_DEVICE,
+                     GV_MVP_XS_SUBVENDOR, GV_MVP_XS_SUBDEVICE_MVP),
+      .driver_data=(kernel_ulong_t)&gv_mvp_xs_original_pcie },
     { }
 };
 MODULE_DEVICE_TABLE(pci, pcie_ids);
