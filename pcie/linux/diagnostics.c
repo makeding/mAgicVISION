@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0
+#include <linux/version.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 9, 0)
+#include <linux/hex.h>
+#endif
 #include <linux/completion.h>
 #include <linux/io.h>
 #include <linux/jiffies.h>
