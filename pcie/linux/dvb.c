@@ -312,6 +312,7 @@ static int tune(void *opaque,unsigned source,const struct mb86H_dvb_request *req
 static int stream(void *opaque,unsigned source,bool enable)
 {
     struct mb86H_pcie_dvb *d=opaque;
+    struct mb86H_source_state state;
     int rc;
     const char *stage="stream-request";
     if(source>=MB86H_CHANNEL_COUNT || !d->caps[source].present)return -EOPNOTSUPP;
@@ -353,6 +354,13 @@ failed:
     if(!d->error)d->error=rc;
     WRITE_ONCE(d->stopping,true);
     (void)stop_locked(d);
+    if(rc==MB86H_FE_TIMEOUT && !d->command_failed && !d->chip->command_failed &&
+       !d->chip->session.request_valid &&
+       !mb86H_device_query_state(&d->chip->session,&session_ops,d,source,&state) &&
+       state.error==MB86H_FE_TIMEOUT && !state.owner_error &&
+       state.phase==MB86H_RESIDENT_PHASE_FAILED && !state.capture_mask &&
+       !(state.flags&(MB86H_DEVICE_STATE_CAPTURING|MB86H_DEVICE_STATE_RESTORE_PENDING)))
+        d->recoverable_error=true;
     mb86H_dvb_stream_error(d->dvb,d->error);
 out:
     d->start_observing=false;

@@ -19,10 +19,11 @@ prefix=r'''
 #include "mb86H/protocol/device_query.h"
 struct work_struct {int unused;};
 struct delayed_work {struct work_struct work;};
-struct chip {void *device;int *control_lock;struct {unsigned generation,source;} session;};
+struct chip {void *device;int *control_lock;bool command_failed;struct {unsigned generation,source;} session;};
 struct adapter {
- struct chip *chip,*child;void *dvb;struct delayed_work work;
- bool stopping,halting,suspended,streaming,autonomous;
+ struct chip *chip,*child,*parent;void *dvb;struct delayed_work work;
+ bool stopping,halting,suspended,streaming,autonomous,error_reporting;
+ bool recoverable_error,receive_timeout_drained,command_failed;
  int receive_error,error,child_endpoint;unsigned generation;unsigned long status_due;
 };
 #define mb86H_pcie_dvb adapter

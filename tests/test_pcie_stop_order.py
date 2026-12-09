@@ -25,11 +25,11 @@ typedef uint32_t u32;
 #define WRITE_ONCE(v,x) ((v)=(x))
 struct mb86H_session {bool request_valid;unsigned source,generation;};
 struct pcie_chip {void *device;struct mb86H_session session;};
-struct mb86H_pcie_dvb {struct pcie_chip *chip;void *receiver;bool streaming,command_failed;int error;};
+struct mb86H_pcie_dvb {struct pcie_chip *chip;void *receiver;bool streaming,command_failed,recoverable_error;int error;};
 struct child_endpoint {int unused;};
 struct mb86H_pcie_child_dvb {
     struct pcie_chip *child;struct child_endpoint child_endpoint;
-    void *receiver,*dvb;bool streaming,command_failed,child_port_started,child_capture_started,cold_required;
+    void *receiver,*dvb;bool streaming,command_failed,child_port_started,child_capture_started,cold_required,receive_timeout_drained;
     int error;
 };
 struct mb86H_xsw_child_status {unsigned phase,cold_required;int error;};
