@@ -37,7 +37,7 @@ struct mb86H_pcie_dvb {
     u8 start_request[64],start_response[64];
     bool start_observing,start_response_valid;
     bool streaming,stopping,halting,suspended,tune_wait_yield;
-    bool autonomous,receive_timeout_drained;
+    bool autonomous,recoverable_error,error_reporting;
     bool command_failed,shutdown_attempted,retained_reference,ccid_registered,handoff_owned;
     int error,halt_error;
 };
@@ -200,7 +200,7 @@ static int drain_locked(struct mb86H_pcie_dvb *d,bool stop_firmware)
     }
     if(!rc)rc=fw;
     if(rc) {
-        d->receive_timeout_drained=false;
+        d->recoverable_error=false;
         if(!d->error)observe_stop_failure(d);
         if(!d->error)d->error=rc;
         retain(d);
@@ -232,6 +232,12 @@ static void service(struct work_struct *work)
     struct mb86H_pcie_dvb *d=container_of(to_delayed_work(work),struct mb86H_pcie_dvb,work);
     struct mb86H_source_state state;
     int rc=0,stopped;
+    if(READ_ONCE(d->error_reporting)) {
+        mb86H_dvb_stream_error(d->dvb,READ_ONCE(d->error));
+        if(READ_ONCE(d->error_reporting))
+            mod_delayed_work(system_wq,&d->work,msecs_to_jiffies(100));
+        return;
+    }
     if(READ_ONCE(d->stopping) || READ_ONCE(d->halting) || READ_ONCE(d->suspended))return;
     mutex_lock(d->chip->control_lock);
     if(d->stopping || d->halting || d->suspended)goto out;
@@ -255,13 +261,19 @@ static void service(struct work_struct *work)
             !(state.flags&MB86H_DEVICE_STATE_CAPTURING)))rc=-ENOLCK;
     }
     if(rc) {
+        bool report=d->streaming;
         if(!d->error)d->error=rc;
         WRITE_ONCE(d->stopping,true);
         mb86H_dvb_stream_error(d->dvb,d->error);
         stopped=stop_locked(d);
-        d->receive_timeout_drained=rc==-ETIMEDOUT &&
-            atomic_read(&d->receive_error)==rc && !stopped &&
-            !d->command_failed && !d->chip->command_failed;
+        d->recoverable_error=!stopped && !d->command_failed &&
+            !d->chip->command_failed &&
+            (rc==MB86H_FE_TIMEOUT ||
+             (rc==-ETIMEDOUT && atomic_read(&d->receive_error)==rc));
+        if(report) {
+            WRITE_ONCE(d->error_reporting,true);
+            mod_delayed_work(system_wq,&d->work,msecs_to_jiffies(100));
+        }
         dev_err(d->chip->device,"PCIe DVB terminal error=%d stop=%d; no command replay\n",d->error,stopped);
     } else if(!d->stopping && !d->halting && !d->suspended)
         mod_delayed_work(system_wq,&d->work,d->streaming?1:msecs_to_jiffies(100));
@@ -273,12 +285,13 @@ static int tune(void *opaque,unsigned source,const struct mb86H_dvb_request *req
     struct mb86H_pcie_dvb *d=opaque;
     int rc;
     if(source>=MB86H_CHANNEL_COUNT || !d->caps[source].present)return -EOPNOTSUPP;
+    WRITE_ONCE(d->error_reporting,false);
     WRITE_ONCE(d->stopping,true);
     cancel_delayed_work_sync(&d->work);
+    WRITE_ONCE(d->error_reporting,false);
     mutex_lock(d->chip->control_lock);
-    if(d->receive_timeout_drained && !d->command_failed &&
-       !d->chip->command_failed && d->error==-ETIMEDOUT) {
-        d->receive_timeout_drained=false;
+    if(d->recoverable_error) {
+        d->recoverable_error=false;
         d->error=0;
         atomic_set(&d->receive_error,0);
     }
@@ -303,8 +316,10 @@ static int stream(void *opaque,unsigned source,bool enable)
     const char *stage="stream-request";
     if(source>=MB86H_CHANNEL_COUNT || !d->caps[source].present)return -EOPNOTSUPP;
     if(enable && !(d->stream_mask&(1u<<source)))return -EOPNOTSUPP;
+    WRITE_ONCE(d->error_reporting,false);
     WRITE_ONCE(d->stopping,true);
     cancel_delayed_work_sync(&d->work);
+    WRITE_ONCE(d->error_reporting,false);
     mutex_lock(d->chip->control_lock);
     if(!enable) {rc=d->suspended?-EHOSTDOWN:stop_locked(d);goto out;}
     rc=d->halting?-ESHUTDOWN:d->suspended?-EHOSTDOWN:d->error;
@@ -387,8 +402,10 @@ static void dvb_halt(void *opaque)
 {
     struct mb86H_pcie_dvb *d=opaque;
     int rc=0;
+    WRITE_ONCE(d->error_reporting,false);
     WRITE_ONCE(d->halting,true);WRITE_ONCE(d->stopping,true);
     cancel_delayed_work_sync(&d->work);
+    WRITE_ONCE(d->error_reporting,false);
     pcie_unregister_reader(d);
     mutex_lock(d->chip->control_lock);
     if(d->shutdown_attempted)goto out;
@@ -559,10 +576,12 @@ int mb86H_pcie_dvb_update_freeze(struct pcie_chip *chip)
     struct mb86H_pcie_dvb *d=chip?chip->dvb:NULL;
     if(!d || !d->dvb)return -ENODEV;
     mutex_lock(chip->control_lock);
+    WRITE_ONCE(d->error_reporting,false);
     WRITE_ONCE(d->suspended,true);WRITE_ONCE(d->stopping,true);
     mutex_unlock(chip->control_lock);
     mb86H_dvb_suspend(d->dvb);pcie_unregister_reader(d);
     cancel_delayed_work_sync(&d->work);
+    WRITE_ONCE(d->error_reporting,false);
     mutex_lock(chip->control_lock);
     WRITE_ONCE(d->stopping,true);
     int rc=d->halting?-ESHUTDOWN:chip->command_failed?chip->command_error:

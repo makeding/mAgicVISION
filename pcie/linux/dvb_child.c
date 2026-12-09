@@ -48,7 +48,7 @@ struct mb86H_pcie_child_dvb {
     unsigned source;
     bool tuned,streaming,stopping,halting,command_failed,cold_required,suspended,handoff_owned;
     bool retained_reference;
-    bool autonomous,receive_timeout_drained;
+    bool autonomous,receive_timeout_drained,error_reporting;
     bool parent_port_started,child_port_started,child_capture_started;
     int error,halt_error;
 };
@@ -462,6 +462,12 @@ static void child_work(struct work_struct *work)
                                                  struct mb86H_pcie_child_dvb,work);
     struct mb86H_xsw_child_status status;
     int rc=0,stopped;
+    if(READ_ONCE(d->error_reporting)) {
+        mb86H_dvb_stream_error(d->dvb,READ_ONCE(d->error));
+        if(READ_ONCE(d->error_reporting))
+            mod_delayed_work(system_wq,&d->work,msecs_to_jiffies(100));
+        return;
+    }
     if(READ_ONCE(d->stopping) || READ_ONCE(d->halting) || READ_ONCE(d->suspended))return;
     mutex_lock(d->child->control_lock);
     if(d->stopping || d->halting || d->suspended)goto out;
@@ -488,6 +494,7 @@ static void child_work(struct work_struct *work)
         }
     }
     if(rc) {
+        bool report=d->streaming;
         if(!d->error)d->error=rc;
         WRITE_ONCE(d->stopping,true);
         child_failure_snapshot(d);
@@ -497,6 +504,10 @@ static void child_work(struct work_struct *work)
             atomic_read(&d->receive_error)==rc &&
             !stopped && !d->command_failed &&
             !d->parent->command_failed && !d->child->command_failed;
+        if(report) {
+            WRITE_ONCE(d->error_reporting,true);
+            mod_delayed_work(system_wq,&d->work,msecs_to_jiffies(100));
+        }
     } else if(!d->stopping && d->streaming)
         mod_delayed_work(system_wq,&d->work,1);
 out:
@@ -512,8 +523,10 @@ static int child_tune(void *opaque,unsigned source,const struct mb86H_dvb_reques
     int rc;
     if(source>=MB86H_CHANNEL_COUNT || source!=request->system || !d->caps[source].present ||
        !mb86H_dvb_request_valid(&d->caps[source],request))return -EINVAL;
+    WRITE_ONCE(d->error_reporting,false);
     WRITE_ONCE(d->stopping,true);
     cancel_delayed_work_sync(&d->work);
+    WRITE_ONCE(d->error_reporting,false);
     mutex_lock(d->child->control_lock);
     if(d->receive_timeout_drained && !d->command_failed &&
        !d->parent->command_failed && !d->child->command_failed &&
@@ -558,8 +571,10 @@ static int child_stream(void *opaque,unsigned source,bool enable)
     struct mb86H_xsw_child_status status;
     int rc;
     if(source>=MB86H_CHANNEL_COUNT || source!=d->source)return -EINVAL;
+    WRITE_ONCE(d->error_reporting,false);
     WRITE_ONCE(d->stopping,true);
     cancel_delayed_work_sync(&d->work);
+    WRITE_ONCE(d->error_reporting,false);
     mutex_lock(d->child->control_lock);
     if(!enable){rc=drain_child_locked(d);goto out;}
     rc=d->halting?-ESHUTDOWN:d->suspended?-EHOSTDOWN:d->error;
@@ -616,8 +631,10 @@ static void child_halt(void *opaque)
 {
     struct mb86H_pcie_child_dvb *d=opaque;
     int rc=0;
+    WRITE_ONCE(d->error_reporting,false);
     WRITE_ONCE(d->halting,true);WRITE_ONCE(d->stopping,true);
     cancel_delayed_work_sync(&d->work);
+    WRITE_ONCE(d->error_reporting,false);
     mutex_lock(d->child->control_lock);
     if(d->receiver || d->child_port_started || d->tuned)
         rc=drain_child_locked(d);
@@ -692,9 +709,11 @@ int mb86H_pcie_child_update_freeze(struct pcie_chip *chip)
     struct mb86H_pcie_child_dvb *d=chip?chip->child_dvb:NULL;
     if(!d || !d->dvb)return -ENODEV;
     mutex_lock(chip->control_lock);
+    WRITE_ONCE(d->error_reporting,false);
     WRITE_ONCE(d->suspended,true);WRITE_ONCE(d->stopping,true);
     mutex_unlock(chip->control_lock);
     mb86H_dvb_suspend(d->dvb);cancel_delayed_work_sync(&d->work);
+    WRITE_ONCE(d->error_reporting,false);
     mutex_lock(chip->control_lock);WRITE_ONCE(d->stopping,true);
     int rc=d->halting?-ESHUTDOWN:chip->command_failed?chip->command_error:
         d->parent->command_failed?d->parent->command_error:d->command_failed?-EIO:0;
