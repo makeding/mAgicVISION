@@ -34,6 +34,7 @@ extern const u8 firmware_embedded_end[];
 #define USB_RX_URBS 4u
 
 static bool trace_capture;
+static struct workqueue_struct *usb_rx_wq;
 module_param(trace_capture, bool, 0644);
 MODULE_PARM_DESC(trace_capture, "Record cached capture state after RX drain");
 
@@ -848,7 +849,7 @@ static void usb_rx_complete(struct urb *urb)
 			usb_rx_failed(x,-ENOMEM);
 		}
 		if (x->dvb)
-			schedule_work(&x->rx_work);
+			queue_work(usb_rx_wq, &x->rx_work);
 	}
 	if (!READ_ONCE(x->stopping) && !READ_ONCE(x->rx_error)) {
 		int rc = usb_submit_urb(urb, GFP_ATOMIC);
@@ -1189,12 +1190,18 @@ static struct usb_driver usb_host_driver = {
 };
 static int __init usb_host_init(void)
 {
-    return usb_register(&usb_host_driver);
+    int rc;
+    usb_rx_wq = alloc_workqueue("magicvision_rx", WQ_UNBOUND | WQ_HIGHPRI, 0);
+    if (!usb_rx_wq) return -ENOMEM;
+    rc = usb_register(&usb_host_driver);
+    if (rc) destroy_workqueue(usb_rx_wq);
+    return rc;
 }
 
 static void __exit usb_host_exit(void)
 {
     usb_deregister(&usb_host_driver);
+    destroy_workqueue(usb_rx_wq);
     ida_destroy(&usb_xz_alias_ids);
     ida_destroy(&usb_torne_alias_ids);
 	ida_destroy(&usb_dt295_alias_ids);
